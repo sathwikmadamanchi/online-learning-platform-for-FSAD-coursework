@@ -1,0 +1,149 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profiles storing roles",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "admin", "instructor"] },
+        "createdAt": { "type": "number", "description": "Timestamp" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Learning course",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "price": { "type": "number" },
+        "level": { "type": "string" },
+        "credits": { "type": "number" },
+        "prerequisiteId": { "type": "string" },
+        "image": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["title", "description", "price", "level", "credits", "createdAt", "updatedAt"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Student enrollment in a course",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "status": { "type": "string", "enum": ["In Progress", "Completed"] },
+        "progress": { "type": "number" },
+        "completedMaterials": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "number" },
+        "completedAt": { "type": "number" }
+      },
+      "required": ["userId", "courseId", "status", "progress", "completedMaterials", "createdAt"]
+    },
+    "Chapter": {
+      "title": "Chapter",
+      "description": "Chapter within a course",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string" },
+        "title": { "type": "string" },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["courseId", "title", "orderIndex", "createdAt"]
+    },
+    "Material": {
+      "title": "Material",
+      "description": "Learning material in a chapter",
+      "type": "object",
+      "properties": {
+        "chapterId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "type": { "type": "string", "enum": ["video", "pdf", "note", "interactive", "audio", "quiz"] },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "content": { "type": "string" },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["chapterId", "courseId", "type", "title", "orderIndex", "createdAt"]
+    },
+    "TrackingLog": {
+      "title": "TrackingLog",
+      "description": "Cryptographically signed event logs",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "action": { "type": "string" },
+        "materialId": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "signature": { "type": "string" },
+        "publicKey": { "type": "string" }
+      },
+      "required": ["userId", "action", "materialId", "timestamp", "signature", "publicKey"]
+    },
+    "CourseReview": {
+      "title": "CourseReview",
+      "description": "User reviews for fully completed courses",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string" },
+        "userId": { "type": "string" },
+        "rating": { "type": "number" },
+        "reviewText": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["courseId", "userId", "rating", "reviewText", "createdAt"]
+    },
+    "UserNote": {
+      "title": "UserNote",
+      "description": "Student scratchpad per material",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "materialId": { "type": "string" },
+        "content": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["userId", "materialId", "content", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/course_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/CourseReview" },
+      "description": "Course reviews"
+    },
+    "/user_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/UserNote" },
+      "description": "Student notes"
+    },
+    "/tracking_logs/{logId}": {
+      "schema": { "$ref": "#/entities/TrackingLog" },
+      "description": "Signed event records"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User records"
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Course catalog"
+    },
+    "/enrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/Enrollment" },
+      "description": "Student enrollments"
+    },
+    "/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/Chapter" },
+      "description": "Course chapters"
+    },
+    "/materials/{materialId}": {
+      "schema": { "$ref": "#/entities/Material" },
+      "description": "Chapter materials"
+    }
+  }
+}

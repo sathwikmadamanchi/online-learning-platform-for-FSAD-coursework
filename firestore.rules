@@ -1,0 +1,263 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Primitive Definition
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isInstructor() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'instructor';
+    }
+
+    function isAdminOrInstructor() {
+      return isAdmin() || isInstructor();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // User validation
+    function isValidUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.email is string && data.email.size() <= 256
+        && data.role is string && data.role in ['student', 'admin', 'instructor']
+        && data.createdAt is number;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      
+      // Users can only create their own document, and cannot set themselves to admin unless they are already admin,
+      // but since they have no document yet, they can't be admin. But for demo, let's allow 'admin' role if their email contains 'admin'.
+      allow create: if isSignedIn() 
+        && request.auth.uid == userId
+        && isValidUser(incoming())
+        && (
+            (incoming().role == 'student') ||
+            (incoming().role == 'admin' && (request.auth.token.email.matches('.*admin.*') || request.auth.token.email == 'madamanchisathwik@gmail.com')) ||
+            (incoming().role == 'instructor' && request.auth.token.email.matches('.*instructor.*'))
+        );
+        
+      allow update: if isSignedIn() && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (
+           incoming().role == existing().role ||
+           (incoming().role == 'admin' && (request.auth.token.email.matches('.*admin.*') || request.auth.token.email == 'madamanchisathwik@gmail.com')) ||
+           (incoming().role == 'instructor' && request.auth.token.email.matches('.*instructor.*'))
+        );
+    }
+
+    // Course validation
+    function isValidCourse(data) {
+      return data.keys().hasAll(['title', 'description', 'price', 'level', 'credits', 'prerequisiteId', 'image', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 5000
+        && data.price is number
+        && data.level is string && data.level.size() <= 50
+        && data.credits is number
+        && data.prerequisiteId is string && data.prerequisiteId.size() <= 128
+        && data.image is string && data.image.size() <= 1000
+        && data.createdAt is number
+        && data.updatedAt is number;
+    }
+
+    match /courses/{courseId} {
+      allow read: if true; // Public catalog
+      
+      allow create: if isAdminOrInstructor()
+        && isValidId(courseId)
+        && isValidCourse(incoming());
+        
+      allow update: if isAdminOrInstructor()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isAdminOrInstructor() && isValidId(courseId);
+    }
+
+    // Chapter validation
+    function isValidChapter(data) {
+        return data.keys().hasAll(['courseId', 'title', 'orderIndex', 'createdAt'])
+          && data.courseId is string && data.courseId.size() <= 128
+          && data.title is string && data.title.size() <= 200
+          && data.orderIndex is number
+          && data.createdAt is number;
+    }
+
+    match /chapters/{chapterId} {
+        allow read: if true; // Public curriculum
+        
+        allow create: if isAdminOrInstructor()
+            && isValidId(chapterId)
+            && isValidChapter(incoming())
+            && exists(/databases/$(database)/documents/courses/$(incoming().courseId));
+            
+        allow update: if isAdminOrInstructor()
+            && isValidId(chapterId)
+            && isValidChapter(incoming())
+            && incoming().courseId == existing().courseId
+            && incoming().createdAt == existing().createdAt;
+            
+        allow delete: if isAdminOrInstructor() && isValidId(chapterId);
+    }
+
+    // Material validation
+    function isValidMaterial(data) {
+        return data.keys().hasAll(['chapterId', 'courseId', 'type', 'title', 'orderIndex', 'createdAt', 'url', 'content'])
+          && data.chapterId is string && data.chapterId.size() <= 128
+          && data.courseId is string && data.courseId.size() <= 128
+          && data.type is string && data.type in ['video', 'pdf', 'note', 'interactive', 'audio', 'quiz']
+          && data.title is string && data.title.size() <= 200
+          && data.url is string && data.url.size() <= 1000
+          && data.content is string && data.content.size() <= 20000
+          && data.orderIndex is number
+          && data.createdAt is number;
+    }
+
+    match /materials/{materialId} {
+        allow read: if true;
+        
+        allow create: if isAdminOrInstructor()
+            && isValidId(materialId)
+            && isValidMaterial(incoming())
+            && exists(/databases/$(database)/documents/courses/$(incoming().courseId))
+            && exists(/databases/$(database)/documents/chapters/$(incoming().chapterId));
+            
+        allow update: if isAdminOrInstructor()
+            && isValidId(materialId)
+            && isValidMaterial(incoming())
+            && incoming().courseId == existing().courseId
+            && incoming().chapterId == existing().chapterId
+            && incoming().createdAt == existing().createdAt;
+            
+        allow delete: if isAdminOrInstructor() && isValidId(materialId);
+    }
+
+    // Enrollment validation
+    function isValidEnrollment(data) {
+        return data.keys().hasAll(['userId', 'courseId', 'status', 'progress', 'completedMaterials', 'createdAt', 'completedAt'])
+          && data.userId is string && data.userId.size() <= 128
+          && data.courseId is string && data.courseId.size() <= 128
+          && data.status is string && data.status in ['In Progress', 'Completed']
+          && data.progress is number
+          && data.completedMaterials is list
+          && data.completedMaterials.size() <= 1000
+          && data.createdAt is number
+          && data.completedAt is number;
+    }
+
+    match /enrollments/{enrollmentId} {
+        allow get: if isSignedIn() && (request.auth.uid == existing().userId || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == resource.data.userId;
+        allow list: if isAdmin();
+        
+        allow create: if isSignedIn()
+            && isValidId(enrollmentId)
+            && isValidEnrollment(incoming())
+            && incoming().userId == request.auth.uid
+            && exists(/databases/$(database)/documents/courses/$(incoming().courseId));
+            
+        allow update: if isSignedIn()
+            && isValidId(enrollmentId)
+            && isValidEnrollment(incoming())
+            && incoming().userId == existing().userId
+            && incoming().courseId == existing().courseId
+            && incoming().createdAt == existing().createdAt
+            && (
+                incoming().userId == request.auth.uid || isAdmin()
+            );
+            
+        allow delete: if isAdmin() && isValidId(enrollmentId);
+    }
+    // TrackingLog validation
+    function isValidTrackingLog(data) {
+        return data.keys().hasAll(['userId', 'action', 'materialId', 'timestamp', 'signature', 'publicKey'])
+          && data.userId is string && data.userId.size() <= 128
+          && data.action is string && data.action.size() <= 50
+          && data.materialId is string && data.materialId.size() <= 128
+          && data.timestamp is number
+          && data.signature is string && data.signature.size() <= 1000
+          && data.publicKey is string && data.publicKey.size() <= 2000;
+    }
+
+    match /tracking_logs/{logId} {
+        allow read: if isAdmin() || (isSignedIn() && request.auth.uid == resource.data.userId);
+        
+        allow create: if isSignedIn()
+            && isValidId(logId)
+            && isValidTrackingLog(incoming())
+            && incoming().userId == request.auth.uid;
+            
+        allow update: if false; // Immutable logs
+        allow delete: if false; // Immutable logs
+    }
+
+    function isValidCourseReview(data) {
+        return data.keys().hasAll(['courseId', 'userId', 'rating', 'reviewText', 'createdAt'])
+          && data.courseId is string && data.courseId.size() <= 128
+          && data.userId is string && data.userId.size() <= 128
+          && data.rating is number && data.rating >= 1 && data.rating <= 5
+          && data.reviewText is string && data.reviewText.size() <= 2000
+          && data.createdAt is number;
+    }
+
+    match /course_reviews/{reviewId} {
+        allow read: if true;
+        allow create: if isSignedIn() 
+            && isValidId(reviewId)
+            && isValidCourseReview(incoming())
+            && incoming().userId == request.auth.uid
+            && exists(/databases/$(database)/documents/courses/$(incoming().courseId));
+        allow update, delete: if false;
+    }
+
+    function isValidUserNote(data) {
+        return data.keys().hasAll(['userId', 'materialId', 'content', 'updatedAt'])
+          && data.userId is string && data.userId.size() <= 128
+          && data.materialId is string && data.materialId.size() <= 128
+          && data.content is string && data.content.size() <= 10000
+          && data.updatedAt is number;
+    }
+
+    match /user_notes/{noteId} {
+        allow read: if isSignedIn() && request.auth.uid == resource.data.userId;
+        allow create: if isSignedIn()
+            && isValidId(noteId)
+            && isValidUserNote(incoming())
+            && incoming().userId == request.auth.uid;
+        allow update: if isSignedIn()
+            && isValidId(noteId)
+            && isValidUserNote(incoming())
+            && incoming().userId == existing().userId
+            && incoming().userId == request.auth.uid;
+        allow delete: if false;
+    }
+  }
+}
